@@ -1,0 +1,537 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#1a3a6b">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="حقيبة العمل">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon.svg">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<title>حقيبة العمل</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; font-family:'Segoe UI', Tahoma, sans-serif; }
+  body { background:#f4f6f9; color:#1a2b4a; min-height:100vh; }
+  .header { background:#1a3a6b; color:#fff; padding:18px 20px; display:flex; align-items:center; justify-content:space-between; gap:10px; box-shadow:0 4px 12px rgba(0,0,0,.15); }
+  .header h1 { font-size:22px; }
+  .header .actions { display:flex; gap:8px; }
+  .icon-btn { background:rgba(255,255,255,.15); color:#fff; border:none; border-radius:8px; padding:8px 12px; font-size:15px; cursor:pointer; }
+  .icon-btn:hover { background:rgba(255,255,255,.28); }
+  .container { max-width:1000px; margin:20px auto; padding:0 16px 40px; }
+  .card { background:#fff; border-radius:12px; padding:20px; margin-bottom:16px; box-shadow:0 2px 8px rgba(0,0,0,.06); }
+  .card h2 { color:#1a3a6b; font-size:19px; margin-bottom:14px; }
+  label.field { display:block; margin-bottom:12px; font-weight:600; color:#1a3a6b; font-size:14px; }
+  label.field input, label.field select { display:block; width:100%; margin-top:6px; padding:11px 12px; border:2px solid #e0e6ed; border-radius:8px; font-size:16px; direction:ltr; text-align:right; }
+  label.field input:focus { border-color:#1a3a6b; outline:none; }
+  .btn { background:#1a3a6b; color:#fff; border:none; padding:12px 22px; border-radius:8px; font-size:15px; font-weight:600; cursor:pointer; }
+  .btn:hover { background:#2d5a9e; }
+  .btn:disabled { opacity:.5; cursor:default; }
+  .btn.secondary { background:#64748b; }
+  .btn.danger { background:#dc2626; }
+  .btn.small { padding:7px 12px; font-size:13px; }
+  .msg { margin-top:12px; padding:10px 12px; border-radius:8px; font-size:14px; }
+  .msg.err { background:#fdecec; color:#b91c1c; }
+  .msg.ok { background:#e6f7e6; color:#15803d; }
+  .hidden { display:none !important; }
+
+  /* القفل */
+  .lock { max-width:360px; margin:60px auto; text-align:center; }
+  .masked { -webkit-text-security:disc; text-security:disc; }
+  .pin-input { font-size:28px !important; letter-spacing:12px; text-align:center !important; direction:ltr; }
+
+  /* الرفع */
+  .upload-row { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+  .upload-row select { padding:11px 12px; border:2px solid #e0e6ed; border-radius:8px; font-size:15px; }
+  .drop { border:2px dashed #94a3b8; border-radius:12px; padding:22px; text-align:center; color:#64748b; margin-top:14px; transition:.2s; }
+  .drop.over { border-color:#1a3a6b; background:#eef3fb; color:#1a3a6b; }
+  .progress { margin-top:12px; }
+  .progress .item { display:flex; justify-content:space-between; gap:10px; font-size:14px; padding:6px 0; border-bottom:1px solid #eef1f5; }
+
+  /* المجلدات */
+  .folders { display:flex; gap:6px; overflow-x:auto; padding-bottom:6px; margin-bottom:12px; }
+  .folder { white-space:nowrap; background:#f0f4f8; color:#1a3a6b; border:none; padding:9px 16px; border-radius:20px; font-size:14px; font-weight:600; cursor:pointer; }
+  .folder.active { background:#1a3a6b; color:#fff; }
+  .folder .count { opacity:.75; margin-right:4px; font-weight:400; }
+  .search { width:100%; padding:11px 12px; border:2px solid #e0e6ed; border-radius:8px; font-size:15px; margin-bottom:12px; }
+
+  /* الملفات */
+  .file { display:flex; align-items:center; gap:12px; padding:12px 4px; border-bottom:1px solid #eef1f5; }
+  .file:last-child { border-bottom:none; }
+  .ficon { width:42px; height:42px; border-radius:10px; display:flex; align-items:center; justify-content:center; font-weight:700; font-size:12px; color:#fff; flex-shrink:0; }
+  .finfo { flex:1; min-width:0; }
+  .fname { font-weight:600; word-break:break-word; font-size:15px; }
+  .fmeta { color:#64748b; font-size:12px; margin-top:3px; }
+  .factions { display:flex; gap:6px; flex-shrink:0; }
+  .empty { text-align:center; color:#94a3b8; padding:30px 0; }
+  .settings-row { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px 0; border-bottom:1px solid #eef1f5; }
+  .settings-row:last-child { border-bottom:none; }
+  .switch { width:22px; height:22px; }
+  @media (max-width:600px) {
+    .factions .btn { padding:7px 9px; }
+    .file { flex-wrap:wrap; }
+    .factions { width:100%; justify-content:flex-end; }
+  }
+</style>
+</head>
+<body>
+
+<header class="header">
+  <h1>💼 حقيبة العمل</h1>
+  <div class="actions hidden" id="topActions">
+    <button class="icon-btn" onclick="loadFiles()" title="تحديث">⟳</button>
+    <button class="icon-btn" onclick="showView('settings')" title="الإعدادات">⚙️</button>
+    <button class="icon-btn" onclick="lock()" title="قفل">🔒</button>
+  </div>
+</header>
+
+<main class="container">
+
+  <!-- الإعداد لأول مرة -->
+  <section id="view-setup" class="hidden">
+    <div class="card">
+      <h2>ربط الجهاز</h2>
+      <label class="field">اسم المستخدم في GitHub<input id="s-owner" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+      <label class="field">اسم مستودع الملفات<input id="s-repo" value="work-files" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+      <label class="field">مفتاح الوصول (Token)<input id="s-token" type="text" class="masked" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true"></label>
+      <label class="field">الرمز السري (4–8 أرقام)<input id="s-pin" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="8" class="pin-input masked" autocomplete="off" data-lpignore="true"></label>
+      <label class="field">تأكيد الرمز السري<input id="s-pin2" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="8" class="pin-input masked" autocomplete="off" data-lpignore="true"></label>
+      <button class="btn" id="setupBtn" onclick="doSetup()">ربط</button>
+      <div id="setupMsg"></div>
+    </div>
+  </section>
+
+  <!-- القفل -->
+  <section id="view-lock" class="hidden">
+    <div class="card lock">
+      <h2>🔒 أدخل الرمز السري</h2>
+      <input id="pin" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="8" class="search pin-input masked" autocomplete="off" data-lpignore="true" onkeydown="if(event.key==='Enter')unlock()">
+      <button class="btn" style="width:100%;" onclick="unlock()">دخول</button>
+      <div id="lockMsg"></div>
+    </div>
+  </section>
+
+  <!-- الرئيسية -->
+  <section id="view-main" class="hidden">
+    <div class="card">
+      <h2>رفع ملفات</h2>
+      <div class="upload-row">
+        <select id="upFolder"></select>
+        <label class="btn" style="display:inline-block;">اختيار الملفات
+          <input type="file" id="upInput" multiple class="hidden">
+        </label>
+      </div>
+      <div class="drop" id="drop">أو اسحب الملفات وأفلتها هنا</div>
+      <div class="progress" id="progress"></div>
+    </div>
+
+    <div class="card">
+      <div class="folders" id="folders"></div>
+      <input class="search" id="search" placeholder="بحث باسم الملف" oninput="renderFiles()">
+      <div id="files"><div class="empty">جاري التحميل…</div></div>
+    </div>
+  </section>
+
+  <!-- الإعدادات -->
+  <section id="view-settings" class="hidden">
+    <div class="card">
+      <h2>الإعدادات</h2>
+      <div class="settings-row">
+        <div>المستودع<div class="fmeta" id="repoInfo"></div></div>
+      </div>
+      <div class="settings-row">
+        <div>حذف الملفات الأقدم من
+          <select id="autoClean" onchange="saveAutoClean()" style="padding:6px;border:2px solid #e0e6ed;border-radius:6px;margin-right:6px;">
+            <option value="0">بدون حذف</option>
+            <option value="7">7 أيام</option>
+            <option value="14">14 يوماً</option>
+            <option value="30">30 يوماً</option>
+            <option value="60">60 يوماً</option>
+            <option value="90">90 يوماً</option>
+          </select>
+        </div>
+      </div>
+      <div class="settings-row">
+        <div>تغيير الرمز السري</div>
+        <button class="btn small secondary" onclick="changePin()">تغيير</button>
+      </div>
+      <div class="settings-row">
+        <div>فصل هذا الجهاز</div>
+        <button class="btn small danger" onclick="unlink()">فصل</button>
+      </div>
+      <div style="margin-top:16px;"><button class="btn secondary" onclick="showView('main')">رجوع</button></div>
+      <div id="settingsMsg"></div>
+    </div>
+  </section>
+
+</main>
+
+<script>
+// =====================================================================
+//  حقيبة العمل — تخزين الملفات في مستودع GitHub خاص
+// =====================================================================
+const FOLDERS = [
+  { key: 'statistics', name: 'الإحصائيات' },
+  { key: 'circulars', name: 'التعاميم' },
+  { key: 'assignments', name: 'التكاليف' },
+  { key: 'warnings', name: 'الإنذارات' },
+  { key: 'reports', name: 'التقارير' },
+  { key: 'other', name: 'أخرى' }
+];
+const MAX_MB = 50;
+const STORE = 'haqiba_cfg';
+
+let cfg = null;        // { owner, repo, salt, iv, ct, autoClean }
+let token = null;      // في الذاكرة فقط بعد فتح القفل
+let branch = 'main';
+let files = [];
+let currentFolder = 'all';
+let lockTimer = null;
+
+// ---------- أدوات ----------
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const msg = (id, text, ok = false) => { $(id).innerHTML = text ? `<div class="msg ${ok ? 'ok' : 'err'}">${esc(text)}</div>` : ''; };
+const b64 = buf => { const b = new Uint8Array(buf); let s = ''; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return btoa(s); };
+const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+const encPath = p => p.split('/').map(encodeURIComponent).join('/');
+
+function fmtSize(n) {
+  if (n < 1024) return n + ' B';
+  if (n < 1048576) return (n / 1024).toFixed(0) + ' KB';
+  return (n / 1048576).toFixed(1) + ' MB';
+}
+function fmtDate(d) {
+  if (!d) return '';
+  const p = n => String(n).padStart(2, '0');
+  return `${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()} - ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+function stamp(d = new Date()) {
+  const p = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
+}
+function parseStoredName(path) {
+  const [folder, ...rest] = path.split('/');
+  const base = rest.join('/');
+  const m = /^(\d{8})-(\d{6})__(.+)$/.exec(base);
+  if (!m) return { folder, name: base, date: null };
+  const [y, mo, d] = [m[1].slice(0, 4), m[1].slice(4, 6), m[1].slice(6, 8)];
+  const [h, mi, s] = [m[2].slice(0, 2), m[2].slice(2, 4), m[2].slice(4, 6)];
+  return { folder, name: m[3], date: new Date(+y, +mo - 1, +d, +h, +mi, +s) };
+}
+const EXT = {
+  pdf: ['PDF', '#dc2626', 'application/pdf'],
+  xlsx: ['XLS', '#15803d', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'],
+  xls: ['XLS', '#15803d', 'application/vnd.ms-excel'],
+  csv: ['CSV', '#15803d', 'text/csv'],
+  docx: ['DOC', '#1d4ed8', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'],
+  doc: ['DOC', '#1d4ed8', 'application/msword'],
+  pptx: ['PPT', '#ea580c', 'application/vnd.openxmlformats-officedocument.presentationml.presentation'],
+  png: ['IMG', '#7c3aed', 'image/png'], jpg: ['IMG', '#7c3aed', 'image/jpeg'], jpeg: ['IMG', '#7c3aed', 'image/jpeg'],
+  heic: ['IMG', '#7c3aed', 'image/heic'], gif: ['IMG', '#7c3aed', 'image/gif'], webp: ['IMG', '#7c3aed', 'image/webp'],
+  txt: ['TXT', '#475569', 'text/plain'], zip: ['ZIP', '#a16207', 'application/zip']
+};
+const extOf = n => (n.split('.').pop() || '').toLowerCase();
+const extInfo = n => EXT[extOf(n)] || [extOf(n).slice(0, 4).toUpperCase() || 'FILE', '#64748b', 'application/octet-stream'];
+const printable = n => ['pdf', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'txt'].includes(extOf(n));
+
+// ---------- التشفير (PBKDF2 + AES-GCM) ----------
+async function deriveKey(pin, salt) {
+  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pin), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: 250000, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+}
+async function encryptToken(tok, pin) {
+  const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
+  const key = await deriveKey(pin, salt);
+  const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(tok));
+  return { salt: b64(salt), iv: b64(iv), ct: b64(ct) };
+}
+async function decryptToken(c, pin) {
+  const key = await deriveKey(pin, unb64(c.salt));
+  const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(c.iv) }, key, unb64(c.ct));
+  return new TextDecoder().decode(pt);
+}
+
+// ---------- GitHub API ----------
+async function gh(path, opts = {}, tok = token, raw = false) {
+  const res = await fetch('https://api.github.com' + path, {
+    ...opts,
+    headers: {
+      'Authorization': 'Bearer ' + tok,
+      'Accept': raw ? 'application/vnd.github.raw+json' : 'application/vnd.github+json',
+      'X-GitHub-Api-Version': '2022-11-28',
+      ...(opts.body ? { 'Content-Type': 'application/json' } : {})
+    },
+    cache: 'no-store'
+  });
+  if (!res.ok) {
+    let m = '';
+    try { m = (await res.json()).message || ''; } catch (e) {}
+    const err = new Error(
+      res.status === 401 ? 'مفتاح الوصول غير صالح أو منتهي الصلاحية' :
+      res.status === 403 ? 'لا توجد صلاحية كافية لمفتاح الوصول' :
+      res.status === 404 ? 'المستودع أو الملف غير موجود' :
+      res.status === 409 ? 'تعارض في المستودع، أعد المحاولة' :
+      res.status === 422 ? 'الملف موجود مسبقاً أو البيانات غير صالحة' :
+      `خطأ ${res.status}${m ? ' — ' + m : ''}`);
+    err.status = res.status;
+    throw err;
+  }
+  if (raw) return res.blob();
+  return res.status === 204 ? null : res.json();
+}
+const repoPath = () => `/repos/${encodeURIComponent(cfg.owner)}/${encodeURIComponent(cfg.repo)}`;
+
+// ---------- العرض ----------
+function showView(v) {
+  ['setup', 'lock', 'main', 'settings'].forEach(x => $('view-' + x).classList.toggle('hidden', x !== v));
+  $('topActions').classList.toggle('hidden', !(v === 'main' || v === 'settings'));
+  if (v === 'settings') {
+    $('repoInfo').textContent = `${cfg.owner}/${cfg.repo}`;
+    $('autoClean').value = String(cfg.autoClean || 0);
+    msg('settingsMsg', '');
+  }
+}
+
+// ---------- الإعداد ----------
+async function doSetup() {
+  const owner = $('s-owner').value.trim(), repo = $('s-repo').value.trim(), tok = $('s-token').value.trim();
+  const pin = $('s-pin').value, pin2 = $('s-pin2').value;
+  if (!owner || !repo || !tok) return msg('setupMsg', 'يرجى تعبئة جميع الحقول');
+  if (!/^\d{4,8}$/.test(pin)) return msg('setupMsg', 'الرمز السري يجب أن يكون من 4 إلى 8 أرقام');
+  if (pin !== pin2) return msg('setupMsg', 'الرمز السري غير متطابق');
+  $('setupBtn').disabled = true; msg('setupMsg', 'جاري التحقق…', true);
+  try {
+    const info = await gh(`/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`, {}, tok);
+    if (!info.private) {
+      $('setupBtn').disabled = false;
+      return msg('setupMsg', 'المستودع عام (Public). يجب أن يكون خاصاً (Private) لحماية الملفات');
+    }
+    if (info.permissions && !info.permissions.push) {
+      $('setupBtn').disabled = false;
+      return msg('setupMsg', 'مفتاح الوصول لا يملك صلاحية الكتابة على المستودع');
+    }
+    cfg = { owner, repo, autoClean: 0, ...(await encryptToken(tok, pin)) };
+    localStorage.setItem(STORE, JSON.stringify(cfg));
+    token = tok; branch = info.default_branch || 'main';
+    $('s-token').value = $('s-pin').value = $('s-pin2').value = '';
+    enterMain();
+  } catch (e) {
+    msg('setupMsg', e.message);
+  }
+  $('setupBtn').disabled = false;
+}
+
+// ---------- القفل ----------
+let fails = 0;
+async function unlock() {
+  const pin = $('pin').value;
+  if (!pin) return;
+  try {
+    token = await decryptToken(cfg, pin);
+    fails = 0; $('pin').value = ''; msg('lockMsg', '');
+    try { branch = (await gh(repoPath())).default_branch || 'main'; } catch (e) { if (e.status === 401) { msg('lockMsg', e.message); return; } }
+    enterMain();
+  } catch (e) {
+    fails++;
+    $('pin').value = '';
+    msg('lockMsg', 'الرمز السري غير صحيح');
+    if (fails >= 5) {
+      $('pin').disabled = true;
+      msg('lockMsg', 'محاولات كثيرة، انتظر 60 ثانية');
+      setTimeout(() => { $('pin').disabled = false; fails = 0; msg('lockMsg', ''); }, 60000);
+    }
+  }
+}
+function lock() {
+  token = null; files = [];
+  $('files').innerHTML = '';
+  showView('lock');
+  setTimeout(() => $('pin').focus(), 100);
+}
+// قفل تلقائي بعد 15 دقيقة دون نشاط
+function resetLockTimer() {
+  clearTimeout(lockTimer);
+  if (token) lockTimer = setTimeout(lock, 15 * 60 * 1000);
+}
+['click', 'keydown', 'touchstart'].forEach(ev => document.addEventListener(ev, resetLockTimer, { passive: true }));
+
+async function enterMain() {
+  showView('main');
+  resetLockTimer();
+  await loadFiles();
+  autoClean();
+}
+
+// ---------- قائمة الملفات ----------
+async function loadFiles() {
+  if (!token) return;
+  $('files').innerHTML = '<div class="empty">جاري التحميل…</div>';
+  try {
+    const tree = await gh(`${repoPath()}/git/trees/${encodeURIComponent(branch)}?recursive=1`);
+    files = tree.tree
+      .filter(t => t.type === 'blob' && t.path.includes('/') && !t.path.endsWith('/.keep'))
+      .map(t => ({ path: t.path, sha: t.sha, size: t.size, ...parseStoredName(t.path) }))
+      .sort((a, b) => (b.date || 0) - (a.date || 0));
+  } catch (e) {
+    if (e.status === 409 || e.status === 404) files = [];
+    else { $('files').innerHTML = `<div class="msg err">${esc(e.message)}</div>`; return; }
+  }
+  renderFolders();
+  renderFiles();
+}
+
+function renderFolders() {
+  const count = k => files.filter(f => k === 'all' || f.folder === k).length;
+  $('folders').innerHTML = [{ key: 'all', name: 'الكل' }, ...FOLDERS].map(f =>
+    `<button class="folder ${currentFolder === f.key ? 'active' : ''}" onclick="currentFolder='${f.key}';renderFolders();renderFiles()">${f.name}<span class="count">(${count(f.key)})</span></button>`
+  ).join('');
+}
+
+function renderFiles() {
+  const q = $('search').value.trim().toLowerCase();
+  const list = files.filter(f => (currentFolder === 'all' || f.folder === currentFolder) && (!q || f.name.toLowerCase().includes(q)));
+  if (!list.length) { $('files').innerHTML = '<div class="empty">لا توجد ملفات</div>'; return; }
+  $('files').innerHTML = list.map(f => {
+    const [label, color] = extInfo(f.name);
+    const folderName = (FOLDERS.find(x => x.key === f.folder) || {}).name || f.folder;
+    const i = files.indexOf(f);
+    return `<div class="file">
+      <div class="ficon" style="background:${color}">${esc(label)}</div>
+      <div class="finfo">
+        <div class="fname"><bdi dir="auto">${esc(f.name)}</bdi></div>
+        <div class="fmeta">${esc(folderName)} · <bdi>${fmtSize(f.size)}</bdi>${f.date ? ' · <bdi>' + fmtDate(f.date) + '</bdi>' : ''}</div>
+      </div>
+      <div class="factions">
+        <button class="btn small" onclick="downloadFile(${i}, this)">⬇️ تنزيل</button>
+        ${printable(f.name) ? `<button class="btn small secondary" onclick="openFile(${i}, this)">🖨️ فتح</button>` : ''}
+        <button class="btn small danger" onclick="deleteFile(${i}, this)">🗑️</button>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+// ---------- الرفع ----------
+async function uploadFiles(list) {
+  if (!token || !list.length) return;
+  const folder = $('upFolder').value;
+  const prog = $('progress');
+  const rows = [...list].map((f, i) => `<div class="item" id="p-${i}"><span>${esc(f.name)}</span><span>في الانتظار</span></div>`);
+  prog.innerHTML = rows.join('');
+  let ok = 0;
+  for (let i = 0; i < list.length; i++) {
+    const f = list[i], el = $('p-' + i).lastElementChild;
+    if (f.size > MAX_MB * 1048576) { el.textContent = `❌ أكبر من ${MAX_MB} MB`; continue; }
+    el.textContent = '⏳ جاري الرفع';
+    try {
+      const safe = f.name.replace(/[\\/:*?"<>|#%]/g, '_');
+      const path = `${folder}/${stamp()}__${safe}`;
+      const content = b64(await f.arrayBuffer());
+      await gh(`${repoPath()}/contents/${encPath(path)}`, {
+        method: 'PUT',
+        body: JSON.stringify({ message: `رفع ${safe}`, content, branch })
+      });
+      el.textContent = '✅ تم';
+      ok++;
+      await new Promise(r => setTimeout(r, 1100)); // اختلاف الطابع الزمني بين الملفات
+    } catch (e) {
+      el.textContent = '❌ ' + e.message;
+    }
+  }
+  await loadFiles();
+  if (ok === list.length) setTimeout(() => { prog.innerHTML = ''; }, 3000);
+}
+
+// ---------- التنزيل والفتح ----------
+async function fetchBlob(f) {
+  const blob = await gh(`${repoPath()}/contents/${encPath(f.path)}?ref=${encodeURIComponent(branch)}`, {}, token, true);
+  return new Blob([blob], { type: extInfo(f.name)[2] });
+}
+function saveBlob(blob, name) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 5000);
+}
+async function withBusy(btn, fn) {
+  const t = btn.innerHTML; btn.disabled = true; btn.innerHTML = '⏳';
+  try { await fn(); } catch (e) { alert('❌ ' + e.message); }
+  btn.disabled = false; btn.innerHTML = t;
+}
+function downloadFile(i, btn) {
+  const f = files[i];
+  withBusy(btn, async () => saveBlob(await fetchBlob(f), f.name));
+}
+function openFile(i, btn) {
+  const f = files[i];
+  const win = window.open('', '_blank'); // يُفتح قبل الانتظار حتى لا يمنعه المتصفح
+  withBusy(btn, async () => {
+    const url = URL.createObjectURL(await fetchBlob(f));
+    if (win) win.location.href = url; else window.location.href = url;
+  });
+}
+
+// ---------- الحذف ----------
+async function removePath(f) {
+  await gh(`${repoPath()}/contents/${encPath(f.path)}`, {
+    method: 'DELETE',
+    body: JSON.stringify({ message: `حذف ${f.name}`, sha: f.sha, branch })
+  });
+}
+function deleteFile(i, btn) {
+  const f = files[i];
+  if (!confirm(`حذف الملف:\n${f.name}`)) return;
+  withBusy(btn, async () => { await removePath(f); await loadFiles(); });
+}
+async function autoClean() {
+  const days = +(cfg.autoClean || 0);
+  if (!days || !token) return;
+  const limit = Date.now() - days * 86400000;
+  const old = files.filter(f => f.date && f.date.getTime() < limit);
+  for (const f of old) { try { await removePath(f); } catch (e) {} }
+  if (old.length) await loadFiles();
+}
+
+// ---------- الإعدادات ----------
+function saveCfg() { localStorage.setItem(STORE, JSON.stringify(cfg)); }
+function saveAutoClean() {
+  cfg.autoClean = +$('autoClean').value; saveCfg();
+  msg('settingsMsg', 'تم الحفظ', true);
+  autoClean();
+}
+async function changePin() {
+  const oldPin = prompt('الرمز السري الحالي');
+  if (oldPin === null) return;
+  try { await decryptToken(cfg, oldPin); } catch (e) { return msg('settingsMsg', 'الرمز السري الحالي غير صحيح'); }
+  const p1 = prompt('الرمز السري الجديد (4–8 أرقام)');
+  if (p1 === null) return;
+  if (!/^\d{4,8}$/.test(p1)) return msg('settingsMsg', 'الرمز السري يجب أن يكون من 4 إلى 8 أرقام');
+  if (prompt('تأكيد الرمز السري الجديد') !== p1) return msg('settingsMsg', 'الرمز السري غير متطابق');
+  Object.assign(cfg, await encryptToken(token, p1)); saveCfg();
+  msg('settingsMsg', 'تم تغيير الرمز السري', true);
+}
+function unlink() {
+  if (!confirm('فصل هذا الجهاز؟ ستحتاج لإدخال مفتاح الوصول مرة أخرى. الملفات لن تُحذف.')) return;
+  localStorage.removeItem(STORE);
+  cfg = null; token = null; files = [];
+  showView('setup');
+}
+
+// ---------- التهيئة ----------
+document.addEventListener('DOMContentLoaded', () => {
+  $('upFolder').innerHTML = FOLDERS.map(f => `<option value="${f.key}">${f.name}</option>`).join('');
+  $('upInput').addEventListener('change', e => { uploadFiles([...e.target.files]); e.target.value = ''; });
+  const drop = $('drop');
+  ['dragenter', 'dragover'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); }));
+  ['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); }));
+  drop.addEventListener('drop', e => uploadFiles([...e.dataTransfer.files]));
+
+  try { cfg = JSON.parse(localStorage.getItem(STORE) || 'null'); } catch (e) { cfg = null; }
+  if (cfg && cfg.ct) { showView('lock'); setTimeout(() => $('pin').focus(), 100); }
+  else showView('setup');
+});
+</script>
+</body>
+</html>
