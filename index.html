@@ -338,7 +338,21 @@ async function unlock() {
   try {
     token = await decryptToken(cfg, pin);
     fails = 0; $('pin').value = ''; msg('lockMsg', '');
-    try { branch = (await gh(repoPath())).default_branch || 'main'; } catch (e) { if (e.status === 401) { msg('lockMsg', e.message); return; } }
+    try { branch = (await gh(repoPath())).default_branch || 'main'; } catch (e) {
+      if (e.status === 401) {
+        token = null;
+        msg('lockMsg', e.message);
+        // المفتاح المحفوظ في هذا الجهاز انتهى أو تم تجديده: إعادة الربط بالمفتاح الجديد (الملفات لا تُحذف)
+        if (confirm('مفتاح الوصول المحفوظ في هذا الجهاز لم يعد صالحاً (غالباً تم تجديده).\nإعادة ربط الجهاز بالمفتاح الجديد الآن؟\n\nالملفات لن تُحذف.')) {
+          const old = cfg || {};
+          localStorage.removeItem(STORE);
+          cfg = null; files = [];
+          showView('setup');
+          setTimeout(() => { ['owner', 'repo'].forEach(k => { const el = document.getElementById(k) || document.getElementById('s-' + k); if (el && old[k]) el.value = old[k]; }); }, 50);
+        }
+        return;
+      }
+    }
     enterMain();
   } catch (e) {
     fails++;
