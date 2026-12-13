@@ -366,6 +366,7 @@ async function unlock() {
   }
 }
 function lock() {
+  ss(s => s.setItem(SESSION_LOCK, '1'));   // قفل الحقيبة فقط، اللوحة تبقى مفتوحة
   token = null; files = [];
   $('files').innerHTML = '';
   showView('lock');
@@ -378,7 +379,12 @@ function resetLockTimer() {
 }
 ['click', 'keydown', 'touchstart'].forEach(ev => document.addEventListener(ev, resetLockTimer, { passive: true }));
 
+// مفتاح الجلسة المشترك مع لوحة المختبر (دخول المدير مرة واحدة يفتح الحقيبة مباشرة)
+const SESSION_TOK = 'labsync.tok', SESSION_LOCK = 'haqiba.locked';
+function ss(fn) { try { return fn(sessionStorage); } catch (e) { return null; } }
+
 async function enterMain() {
+  if (token) ss(s => { s.setItem(SESSION_TOK, token); s.removeItem(SESSION_LOCK); });
   showView('main');
   resetLockTimer();
   await loadFiles();
@@ -551,7 +557,15 @@ document.addEventListener('DOMContentLoaded', () => {
   drop.addEventListener('drop', e => uploadFiles([...e.dataTransfer.files]));
 
   try { cfg = JSON.parse(localStorage.getItem(STORE) || 'null'); } catch (e) { cfg = null; }
-  if (cfg && cfg.ct) { showView('lock'); setTimeout(() => $('pin').focus(), 100); }
+  if (cfg && cfg.ct) {
+    const st = ss(s => s.getItem(SESSION_TOK)), locked = ss(s => s.getItem(SESSION_LOCK));
+    if (st && !locked) {
+      // المدير داخل من اللوحة: افتح الحقيبة بدون رقم سري
+      token = st;
+      gh(repoPath()).then(info => { branch = info.default_branch || 'main'; enterMain(); })
+        .catch(() => { token = null; showView('lock'); setTimeout(() => $('pin').focus(), 100); });
+    } else { showView('lock'); setTimeout(() => $('pin').focus(), 100); }
+  }
   else showView('setup');
 });
 </script>
