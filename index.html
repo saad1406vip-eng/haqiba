@@ -279,6 +279,7 @@ async function gh(path, opts = {}, tok = token, raw = false) {
       res.status === 409 ? 'تعارض في المستودع، أعد المحاولة' :
       res.status === 422 ? 'الملف موجود مسبقاً أو البيانات غير صالحة' :
       `خطأ ${res.status}${m ? ' — ' + m : ''}`);
+    if (res.status !== 0 && !/^خطأ/.test(err.message)) err.message += ` [${res.status}${m ? ' – ' + m : ''}]`;
     err.status = res.status;
     throw err;
   }
@@ -440,6 +441,26 @@ function renderFiles() {
 }
 
 // ---------- الرفع ----------
+// الملفات الكبيرة: رفع عبر Git Data API (blob ثم tree ثم commit) بدل Contents API
+const BIG_FILE = 900 * 1024;
+async function putBigFile(path, content, message) {
+  const base = repoPath();
+  const blob = await gh(`${base}/git/blobs`, { method: 'POST', body: JSON.stringify({ content, encoding: 'base64' }) });
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const ref = await gh(`${base}/git/ref/heads/${encodeURIComponent(branch)}`);
+    const parent = ref.object.sha;
+    const commit = await gh(`${base}/git/commits/${parent}`);
+    const tree = await gh(`${base}/git/trees`, { method: 'POST', body: JSON.stringify({
+      base_tree: commit.tree.sha, tree: [{ path, mode: '100644', type: 'blob', sha: blob.sha }] }) });
+    const nc = await gh(`${base}/git/commits`, { method: 'POST', body: JSON.stringify({ message, tree: tree.sha, parents: [parent] }) });
+    try {
+      await gh(`${base}/git/refs/heads/${encodeURIComponent(branch)}`, { method: 'PATCH', body: JSON.stringify({ sha: nc.sha }) });
+      return;
+    } catch (e) { if (e.status !== 422 && e.status !== 409) throw e; } // تغيّر الفرع أثناء الرفع: أعد المحاولة
+  }
+  throw new Error('تعارض في المستودع، أعد المحاولة');
+}
+
 async function uploadFiles(list) {
   if (!token || !list.length) return;
   const folder = $('upFolder').value;
@@ -455,10 +476,15 @@ async function uploadFiles(list) {
       const safe = f.name.replace(/[\\/:*?"<>|#%]/g, '_');
       const path = `${folder}/${stamp()}__${safe}`;
       const content = b64(await f.arrayBuffer());
-      await gh(`${repoPath()}/contents/${encPath(path)}`, {
-        method: 'PUT',
-        body: JSON.stringify({ message: `رفع ${safe}`, content, branch })
-      });
+      if (f.size > BIG_FILE) {
+        el.textContent = `⏳ جاري الرفع (${(f.size / 1048576).toFixed(1)} MB)`;
+        await putBigFile(path, content, `رفع ${safe}`);
+      } else {
+        await gh(`${repoPath()}/contents/${encPath(path)}`, {
+          method: 'PUT',
+          body: JSON.stringify({ message: `رفع ${safe}`, content, branch })
+        });
+      }
       el.textContent = '✅ تم';
       ok++;
       await new Promise(r => setTimeout(r, 1100)); // اختلاف الطابع الزمني بين الملفات
