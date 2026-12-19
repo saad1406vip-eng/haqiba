@@ -398,10 +398,18 @@ async function loadFiles() {
   $('files').innerHTML = '<div class="empty">جاري التحميل…</div>';
   try {
     const tree = await gh(`${repoPath()}/git/trees/${encodeURIComponent(branch)}?recursive=1`);
-    files = tree.tree
-      .filter(t => t.type === 'blob' && t.path.includes('/') && !t.path.endsWith('/.keep'))
-      .map(t => ({ path: t.path, sha: t.sha, size: t.size, ...parseStoredName(t.path) }))
-      .sort((a, b) => (b.date || 0) - (a.date || 0));
+    const blobs = tree.tree.filter(t => t.type === 'blob' && t.path.includes('/') && !t.path.endsWith('/.keep'));
+    const groups = {}, list = [];
+    blobs.forEach(t => {
+      const m = PARTS_RE.exec(t.path);
+      if (m) { (groups[m[1]] = groups[m[1]] || []).push({ path: t.path, sha: t.sha, size: t.size, idx: +m[2] }); }
+      else list.push({ path: t.path, sha: t.sha, size: t.size, ...parseStoredName(t.path) });
+    });
+    Object.keys(groups).forEach(p => {
+      const parts = groups[p].sort((a, b) => a.idx - b.idx);
+      list.push({ path: p, parts, size: parts.reduce((s, x) => s + (x.size || 0), 0), ...parseStoredName(p) });
+    });
+    files = list.sort((a, b) => (b.date || 0) - (a.date || 0));
   } catch (e) {
     if (e.status === 409 || e.status === 404) files = [];
     else { $('files').innerHTML = `<div class="msg err">${esc(e.message)}</div>`; return; }
@@ -441,24 +449,40 @@ function renderFiles() {
 }
 
 // ---------- الرفع ----------
-// الملفات الكبيرة: رفع عبر Git Data API (blob ثم tree ثم commit) بدل Contents API
+// الملفات الكبيرة: رفع عبر Git Data API، والملفات الأكبر من CHUNK تُقسَّم لأجزاء (GitHub يرفض الطلبات الكبيرة)
 const BIG_FILE = 900 * 1024;
-async function putBigFile(path, content, message) {
+const CHUNK = 2.5 * 1048576;
+const PARTS_RE = /^(.*)\.parts\/(\d{3})$/;
+async function commitEntries(entries, message) {
   const base = repoPath();
-  const blob = await gh(`${base}/git/blobs`, { method: 'POST', body: JSON.stringify({ content, encoding: 'base64' }) });
   for (let attempt = 0; attempt < 3; attempt++) {
     const ref = await gh(`${base}/git/ref/heads/${encodeURIComponent(branch)}`);
     const parent = ref.object.sha;
     const commit = await gh(`${base}/git/commits/${parent}`);
-    const tree = await gh(`${base}/git/trees`, { method: 'POST', body: JSON.stringify({
-      base_tree: commit.tree.sha, tree: [{ path, mode: '100644', type: 'blob', sha: blob.sha }] }) });
+    const tree = await gh(`${base}/git/trees`, { method: 'POST', body: JSON.stringify({ base_tree: commit.tree.sha, tree: entries }) });
     const nc = await gh(`${base}/git/commits`, { method: 'POST', body: JSON.stringify({ message, tree: tree.sha, parents: [parent] }) });
     try {
       await gh(`${base}/git/refs/heads/${encodeURIComponent(branch)}`, { method: 'PATCH', body: JSON.stringify({ sha: nc.sha }) });
       return;
-    } catch (e) { if (e.status !== 422 && e.status !== 409) throw e; } // تغيّر الفرع أثناء الرفع: أعد المحاولة
+    } catch (e) { if (e.status !== 422 && e.status !== 409) throw e; } // تغيّر الفرع أثناء العملية: أعد المحاولة
   }
   throw new Error('تعارض في المستودع، أعد المحاولة');
+}
+async function makeBlob(buf) {
+  return (await gh(`${repoPath()}/git/blobs`, { method: 'POST', body: JSON.stringify({ content: b64(buf), encoding: 'base64' }) })).sha;
+}
+async function putBigFile(path, buf, message, onProgress) {
+  if (buf.byteLength <= CHUNK) {
+    const sha = await makeBlob(buf);
+    return commitEntries([{ path, mode: '100644', type: 'blob', sha }], message);
+  }
+  const n = Math.ceil(buf.byteLength / CHUNK), entries = [];
+  for (let i = 0; i < n; i++) {
+    if (onProgress) onProgress(i + 1, n);
+    const sha = await makeBlob(buf.slice(i * CHUNK, Math.min((i + 1) * CHUNK, buf.byteLength)));
+    entries.push({ path: `${path}.parts/${String(i).padStart(3, '0')}`, mode: '100644', type: 'blob', sha });
+  }
+  return commitEntries(entries, message);
 }
 
 async function uploadFiles(list) {
@@ -475,11 +499,13 @@ async function uploadFiles(list) {
     try {
       const safe = f.name.replace(/[\\/:*?"<>|#%]/g, '_');
       const path = `${folder}/${stamp()}__${safe}`;
-      const content = b64(await f.arrayBuffer());
+      const buf = await f.arrayBuffer();
       if (f.size > BIG_FILE) {
-        el.textContent = `⏳ جاري الرفع (${(f.size / 1048576).toFixed(1)} MB)`;
-        await putBigFile(path, content, `رفع ${safe}`);
+        const mb = (f.size / 1048576).toFixed(1);
+        el.textContent = `⏳ جاري الرفع (${mb} MB)`;
+        await putBigFile(path, buf, `رفع ${safe}`, (i, n) => { el.textContent = `⏳ جاري الرفع (${mb} MB) — جزء ${i} من ${n}`; });
       } else {
+        const content = b64(buf);
         await gh(`${repoPath()}/contents/${encPath(path)}`, {
           method: 'PUT',
           body: JSON.stringify({ message: `رفع ${safe}`, content, branch })
@@ -498,6 +524,11 @@ async function uploadFiles(list) {
 
 // ---------- التنزيل والفتح ----------
 async function fetchBlob(f) {
+  if (f.parts) {
+    const chunks = [];
+    for (const p of f.parts) chunks.push(await gh(`${repoPath()}/contents/${encPath(p.path)}?ref=${encodeURIComponent(branch)}`, {}, token, true));
+    return new Blob(chunks, { type: extInfo(f.name)[2] });
+  }
   const blob = await gh(`${repoPath()}/contents/${encPath(f.path)}?ref=${encodeURIComponent(branch)}`, {}, token, true);
   return new Blob([blob], { type: extInfo(f.name)[2] });
 }
@@ -529,6 +560,7 @@ function openFile(i, btn) {
 
 // ---------- الحذف ----------
 async function removePath(f) {
+  if (f.parts) return commitEntries(f.parts.map(p => ({ path: p.path, mode: '100644', type: 'blob', sha: null })), `حذف ${f.name}`);
   await gh(`${repoPath()}/contents/${encPath(f.path)}`, {
     method: 'DELETE',
     body: JSON.stringify({ message: `حذف ${f.name}`, sha: f.sha, branch })
