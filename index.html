@@ -51,6 +51,10 @@
   /* المجلدات */
   .folders { display:flex; gap:6px; overflow-x:auto; padding-bottom:6px; margin-bottom:12px; }
   .folder { white-space:nowrap; background:#f0f4f8; color:#1a3a6b; border:none; padding:9px 16px; border-radius:20px; font-size:14px; font-weight:600; cursor:pointer; }
+  #moveBox { position:fixed; inset:0; background:rgba(15,23,42,.55); z-index:50; align-items:center; justify-content:center; padding:16px; }
+  .mv-card { background:#fff; border-radius:14px; padding:18px; width:100%; max-width:380px; display:flex; flex-direction:column; gap:8px; }
+  .mv-t { font-weight:700; color:#1a3a6b; font-size:16px; } .mv-n { font-size:13px; color:#475569; margin-bottom:6px; word-break:break-all; }
+  .mv-b { width:100%; }
   .folder.active { background:#1a3a6b; color:#fff; }
   .folder .count { opacity:.75; margin-right:4px; font-weight:400; }
   .search { width:100%; padding:11px 12px; border:2px solid #e0e6ed; border-radius:8px; font-size:15px; margin-bottom:12px; }
@@ -126,6 +130,7 @@
     </div>
 
     <div class="card">
+      <div style="display:flex;justify-content:flex-end;margin-bottom:8px"><button class="btn small" onclick="autoSort(this)">🗂️ ترتيب الملفات حسب الصنف</button></div>
       <div class="folders" id="folders"></div>
       <input class="search" id="search" placeholder="بحث باسم الملف" oninput="renderFiles()">
       <div id="files"><div class="empty">جاري التحميل…</div></div>
@@ -176,8 +181,29 @@ const FOLDERS = [
   { key: 'assignments', name: 'التكاليف' },
   { key: 'warnings', name: 'الإنذارات' },
   { key: 'reports', name: 'التقارير' },
+  { key: 'orders', name: 'الطلبيات والتموين' },
+  { key: 'devices', name: 'الأجهزة والصيانة' },
+  { key: 'staff', name: 'الموظفين والإجازات' },
+  { key: 'forms', name: 'النماذج' },
   { key: 'other', name: 'أخرى' }
 ];
+// التصنيف التلقائي حسب كلمات اسم الملف (الترتيب مهم: أول تطابق يُعتمد)
+const RULES = [
+  ['orders', ['حصه','حصة','تموين','طلبية','طلبيه','طلبيات','توريد','محاليل','كواشف','مستلزمات','صرف']],
+  ['statistics', ['إحصائ','احصائ','اإحصائ','statistic']],
+  ['circulars', ['تعميم','تعاميم']],
+  ['assignments', ['تكليف','تكاليف','تكليفات']],
+  ['warnings', ['إنذار','انذار','جزاء','لفت نظر','تنبيه']],
+  ['devices', ['صيانة','صيانه','جهاز','أجهزة','اجهزة','عطل','معايرة','معايره','أتاليكا','اتاليكا','بيور','cobas','atellica','vidas','sysmex','dimension']],
+  ['staff', ['إجازة','اجازة','اجازه','إجازات','اجازات','غياب','انسحاب','موظف','مناوب','وردي','جدول']],
+  ['reports', ['تقرير','تقارير','محضر','محاضر','report']],
+  ['forms', ['نموذج','نماذج','form']]
+];
+function classify(name) {
+  const n = name.toLowerCase();
+  for (const [k, words] of RULES) if (words.some(w => n.includes(w.toLowerCase()))) return k;
+  return null;
+}
 const MAX_MB = 50;
 const STORE = 'haqiba_cfg';
 
@@ -442,6 +468,7 @@ function renderFiles() {
       <div class="factions">
         <button class="btn small" onclick="downloadFile(${i}, this)">⬇️ تنزيل</button>
         ${printable(f.name) ? `<button class="btn small secondary" onclick="openFile(${i}, this)">🖨️ فتح</button>` : ''}
+        <button class="btn small secondary" onclick="moveDialog(${i})">📁 نقل</button>
         <button class="btn small danger" onclick="deleteFile(${i}, this)">🗑️</button>
       </div>
     </div>`;
@@ -558,6 +585,47 @@ function openFile(i, btn) {
   });
 }
 
+// ---------- النقل بين الأصناف ----------
+function moveEntries(f, to) {
+  const rel = p => p.slice(p.indexOf('/'));
+  const list = f.parts ? f.parts : [f];
+  const e = [];
+  for (const x of list) {
+    e.push({ path: to + rel(x.path), mode: '100644', type: 'blob', sha: x.sha });
+    e.push({ path: x.path, mode: '100644', type: 'blob', sha: null });
+  }
+  return e;
+}
+function moveDialog(i) {
+  const f = files[i];
+  const box = $('moveBox');
+  box.innerHTML = `<div class="mv-card"><div class="mv-t">نقل الملف إلى:</div><div class="mv-n">${esc(f.name)}</div>` +
+    FOLDERS.filter(x => x.key !== f.folder).map(x => `<button class="btn mv-b" onclick="doMove(${i},'${x.key}',this)">${x.name}</button>`).join('') +
+    `<button class="btn secondary mv-b" onclick="$('moveBox').style.display='none'">إلغاء</button></div>`;
+  box.style.display = 'flex';
+}
+function doMove(i, to, btn) {
+  const f = files[i];
+  withBusy(btn, async () => {
+    await commitEntries(moveEntries(f, to), `نقل ${f.name}`);
+    $('moveBox').style.display = 'none';
+    await loadFiles();
+  });
+}
+function autoSort(btn) {
+  const plan = files.map(f => ({ f, to: classify(f.name) })).filter(x => x.to && x.to !== x.f.folder);
+  if (!plan.length) return alert('✅ الملفات مرتبة، لا يوجد ما يُنقل.');
+  const nm = k => (FOLDERS.find(x => x.key === k) || {}).name || k;
+  const txt = plan.slice(0, 25).map(x => `• ${x.f.name}  ←  ${nm(x.to)}`).join('\n') + (plan.length > 25 ? `\n… و${plan.length - 25} ملف آخر` : '');
+  if (!confirm(`سيتم نقل ${plan.length} ملف:\n\n${txt}\n\nموافق؟`)) return;
+  withBusy(btn, async () => {
+    const entries = plan.flatMap(x => moveEntries(x.f, x.to));
+    await commitEntries(entries, `ترتيب تلقائي (${plan.length} ملف)`);
+    await loadFiles();
+    alert(`✅ تم ترتيب ${plan.length} ملف`);
+  });
+}
+
 // ---------- الحذف ----------
 async function removePath(f) {
   if (f.parts) return commitEntries(f.parts.map(p => ({ path: p.path, mode: '100644', type: 'blob', sha: null })), `حذف ${f.name}`);
@@ -627,5 +695,6 @@ document.addEventListener('DOMContentLoaded', () => {
   else showView('setup');
 });
 </script>
+<div id="moveBox" style="display:none" onclick="if(event.target===this)this.style.display='none'"></div>
 </body>
 </html>
